@@ -276,7 +276,7 @@ resource "google_secret_manager_secret" "oci_image_builder_serviceuser_internal_
     github-instance = "internal"
     owner           = "neighbors"
     tool            = "image-builder"
-    component       = "oci-image-builder"
+    component       = "oci-image-builder ado pipeline"
     entity          = "serviceuser-internal-github-token"
     managed-by      = "terraform"
   }
