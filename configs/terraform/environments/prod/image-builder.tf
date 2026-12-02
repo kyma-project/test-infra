@@ -260,6 +260,28 @@ resource "google_secret_manager_secret" "sap_github_prow_sa_token" {
   }
 }
 
+# GitHub PAT for oci-image-builder-serviceuser on the internal GitHub instance,
+# used by the OCI Image Builder ADO pipeline. Supersedes the legacy
+# kyma-sap-github-prow-sa-token. Container only; PAT version added out of band.
+resource "google_secret_manager_secret" "oci_image_builder_serviceuser_internal_github_token" {
+  project   = var.gcp_project_id
+  secret_id = "image-builder_oci-image-builder_serviceuser-internal-github-token"
+
+  replication {
+    auto {}
+  }
+
+  labels = {
+    type            = "github-token"
+    github-instance = "internal"
+    owner           = "neighbors"
+    tool            = "image-builder"
+    component       = "oci-image-builder ado pipeline"
+    entity          = "serviceuser-internal-github-token"
+    managed-by      = "terraform"
+  }
+}
+
 # Per-secret IAM bindings for kyma-oci-image-builder SA.
 resource "google_secret_manager_secret_iam_member" "oci_image_builder_azure_pipeline_sa_secret_accessor" {
   project   = var.gcp_project_id
@@ -285,6 +307,13 @@ resource "google_secret_manager_secret_iam_member" "oci_image_builder_signify_pr
 resource "google_secret_manager_secret_iam_member" "oci_image_builder_sap_github_prow_sa_token_secret_accessor" {
   project   = var.gcp_project_id
   secret_id = google_secret_manager_secret.sap_github_prow_sa_token.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.kyma-oci-image-builder.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "oci_image_builder_serviceuser_internal_github_token_accessor" {
+  project   = var.gcp_project_id
+  secret_id = google_secret_manager_secret.oci_image_builder_serviceuser_internal_github_token.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.kyma-oci-image-builder.email}"
 }
