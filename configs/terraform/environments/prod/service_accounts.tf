@@ -28,23 +28,6 @@ resource "google_service_account" "terraform-executor" {
   }
 }
 
-resource "google_service_account" "sa-secret-update" {
-  account_id   = "sa-secret-update"
-  display_name = "sa-secret-update"
-  description  = "Can update secrets in Secret Manager"
-}
-
-resource "google_service_account" "sa-security-dashboard-oauth" {
-  account_id   = "sa-security-dashboard-oauth"
-  display_name = "sa-security-dashboard-oauth"
-  description  = "Used for the Security dashboard cloud run"
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-
 resource "google_service_account" "kyma-security-scanners" {
   account_id   = "kyma-security-scanners"
   display_name = "kyma-security-scanners"
