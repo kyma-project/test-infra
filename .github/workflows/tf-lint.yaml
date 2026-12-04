@@ -21,7 +21,7 @@ jobs:
         uses: kyma-project/test-infra/.github/actions/checkout@main
 
       - name: Setup TFLint
-        uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6
+        uses: step-security/setup-tflint@f4844c558031aa1e2987d5efc304a01afb6d8fa0 # v6.3.2
 
       - name: Init TFLint
         run: tflint --init
