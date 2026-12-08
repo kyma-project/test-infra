@@ -17,7 +17,7 @@ This action checks out a repository so your workflow can access its contents. It
 To use this custom checkout action in your workflow, add the following step:
 ```yaml
 - name: Checkout PR code
-  uses: kyma-project/test-infra/.github/actions/checkout@main
+  uses: kyma-project/test-infra/.github/actions/checkout@94b1142003ce35e2cefc0ba4abaac6c1ded03f9b # main
 ```
 
 ## How It Works
