@@ -21,12 +21,12 @@ jobs:
       # Fork PR checkout is gated by the `prod` environment's required reviewers
       # and the composite action's sanity check on the merge commit's parent.
       - name: Checkout PR code
-        uses: kyma-project/test-infra/.github/actions/checkout@94b1142003ce35e2cefc0ba4abaac6c1ded03f9b # main
+        uses: kyma-project/test-infra/.github/actions/checkout@d21a49edd932159aefda5800f5f2db75753ce768 # main
         with:
           allow-unsafe-pr-checkout: "true"
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
 
@@ -47,7 +47,7 @@ jobs:
 
       - name: Generate GitHub App token for test-infra-private-repo-access (github.tools.sap)
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ steps.secrets.outputs.test-infra-private-repo-access-app-id }}
           private-key: ${{ steps.secrets.outputs.test-infra-private-repo-access-private-key }}

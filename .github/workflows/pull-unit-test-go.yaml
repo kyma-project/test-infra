@@ -16,10 +16,10 @@ jobs:
       # Fork PR checkout is gated by the `prod` environment's required reviewers
       # and the composite action's sanity check on the merge commit's parent.
       - name: Checkout PR code
-        uses: kyma-project/test-infra/.github/actions/checkout@94b1142003ce35e2cefc0ba4abaac6c1ded03f9b # main
+        uses: kyma-project/test-infra/.github/actions/checkout@d21a49edd932159aefda5800f5f2db75753ce768 # main
         with:
           allow-unsafe-pr-checkout: "true"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
 
