@@ -35,7 +35,7 @@ jobs:
       # (see the "Set dry-run flag" and SA-selection steps below).
       # TODO: add a protected `prod-readonly` environment with reviewers as a stronger gate.
       - name: Checkout
-        uses: kyma-project/test-infra/.github/actions/checkout@94b1142003ce35e2cefc0ba4abaac6c1ded03f9b # main
+        uses: kyma-project/test-infra/.github/actions/checkout@d21a49edd932159aefda5800f5f2db75753ce768 # main
         with:
           allow-unsafe-pr-checkout: "true"
 
