@@ -1,14 +1,17 @@
 // Package oidc provides the OIDC token verification and extraction of claims.
 // It uses the OIDC discovery to get the public keys for token verification.
-// It supports the GitHub OIDC issuer and GitHub specific claims.
+// It supports GitHub specific claims. Trusted issuers are provided by the caller as TrustedIssuers.
 // Its main purpose is to work as part of the Azure DevOps pipeline to verify the calls from GitHub workflows.
 package oidc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
+	"sort"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -20,35 +23,6 @@ import (
 var (
 	// SupportedSigningAlgorithms is a list of supported oidc token signing algorithms.
 	SupportedSigningAlgorithms = []string{"RS256"}
-	// GithubOIDCIssuer is the known GitHub OIDC issuer.
-	GithubOIDCIssuer = Issuer{
-		Name:                   "github",
-		IssuerURL:              "https://token.actions.githubusercontent.com",
-		JWKSURL:                "https://token.actions.githubusercontent.com/.well-known/jwks",
-		ExpectedJobWorkflowRef: "kyma-project/test-infra/.github/workflows/image-builder.yml@refs/heads/main",
-		GithubURL:              "https://github.com",
-		ClientID:               "image-builder",
-	}
-	GithubToolsSAPOIDCIssuer = Issuer{
-		Name:                   "github-tools-sap",
-		IssuerURL:              "https://github.tools.sap/_services/token",
-		JWKSURL:                "https://github.tools.sap/_services/token/.well-known/jwks",
-		ExpectedJobWorkflowRef: "kyma/oci-image-builder/.github/workflows/image-builder.yml@refs/heads/main",
-		GithubURL:              "https://github.tools.sap",
-		ClientID:               "image-builder",
-	}
-	SREJenkinsOIDCIssuer = Issuer{
-		Name:      "sre-jenkins",
-		IssuerURL: "https://storage.googleapis.com/kyma-mps-prod-artifacts/jaas/oidc",
-		JWKSURL:   "https://storage.googleapis.com/kyma-mps-prod-artifacts/jaas/oidc/jwks",
-		GithubURL: "https://github.tools.sap",
-		ClientID:  "sre-jenkins-image-builder",
-	}
-	TrustedOIDCIssuers = map[string]Issuer{
-		GithubOIDCIssuer.IssuerURL:         GithubOIDCIssuer,
-		GithubToolsSAPOIDCIssuer.IssuerURL: GithubToolsSAPOIDCIssuer,
-		SREJenkinsOIDCIssuer.IssuerURL:     SREJenkinsOIDCIssuer,
-	}
 )
 
 // TODO(dekiel) interfaces need to be clenup up to remove redundancy.
@@ -130,6 +104,70 @@ func (issuer Issuer) validateIssuer(logger LoggerInterface) error {
 	return nil
 }
 
+// TrustedIssuers is a validated, immutable set of trusted OIDC issuers indexed by issuer URL.
+// The only way to create it is NewTrustedIssuers or ParseTrustedIssuersJSON,
+// which guarantees that it contains at least one valid issuer and no duplicated issuer URLs.
+type TrustedIssuers struct {
+	issuersByURL map[string]Issuer
+}
+
+// NewTrustedIssuers validates the provided issuers and returns them as TrustedIssuers.
+// It returns an error if the list is empty, any issuer is invalid, or issuer URLs are duplicated.
+func NewTrustedIssuers(logger LoggerInterface, issuers []Issuer) (TrustedIssuers, error) {
+	if len(issuers) == 0 {
+		return TrustedIssuers{}, errors.New("trusted issuers list is empty")
+	}
+
+	issuersByURL := make(map[string]Issuer, len(issuers))
+	for _, issuer := range issuers {
+		if err := issuer.validateIssuer(logger); err != nil {
+			return TrustedIssuers{}, fmt.Errorf("invalid trusted issuer %q: %w", issuer.Name, err)
+		}
+		if _, exists := issuersByURL[issuer.IssuerURL]; exists {
+			return TrustedIssuers{}, fmt.Errorf("duplicated trusted issuer URL %s", issuer.IssuerURL)
+		}
+		issuersByURL[issuer.IssuerURL] = issuer
+	}
+
+	logger.Debugw("Created trusted issuers", "trustedIssuersCount", len(issuersByURL))
+
+	return TrustedIssuers{issuersByURL: issuersByURL}, nil
+}
+
+// ParseTrustedIssuersJSON decodes a JSON list of issuers and validates it with NewTrustedIssuers.
+// Unknown fields are rejected to catch misconfigured issuer definitions.
+func ParseTrustedIssuersJSON(logger LoggerInterface, reader io.Reader) (TrustedIssuers, error) {
+	var issuers []Issuer
+
+	decoder := json.NewDecoder(reader)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&issuers); err != nil {
+		return TrustedIssuers{}, fmt.Errorf("decode trusted issuers JSON: %w", err)
+	}
+
+	return NewTrustedIssuers(logger, issuers)
+}
+
+// Issuers returns a copy of the trusted issuers sorted by issuer URL.
+func (trustedIssuers TrustedIssuers) Issuers() []Issuer {
+	issuers := make([]Issuer, 0, len(trustedIssuers.issuersByURL))
+	for _, issuer := range trustedIssuers.issuersByURL {
+		issuers = append(issuers, issuer)
+	}
+	sort.Slice(issuers, func(i, j int) bool { return issuers[i].IssuerURL < issuers[j].IssuerURL })
+	return issuers
+}
+
+// Names returns the names of the trusted issuers sorted by issuer URL.
+func (trustedIssuers TrustedIssuers) Names() []string {
+	issuers := trustedIssuers.Issuers()
+	names := make([]string, 0, len(issuers))
+	for _, issuer := range issuers {
+		names = append(names, issuer.Name)
+	}
+	return names
+}
+
 // validateURL checks if the URL is valid and uses https.
 func validateURL(logger LoggerInterface, rawURL, urlType string) error {
 	logger.Debugw("Validating URL", "urlType", urlType, "rawURL", rawURL)
@@ -176,7 +214,7 @@ func (config *VerifierConfig) String() string {
 // TokenProcessor is responsible for processing the token.
 type TokenProcessor struct {
 	rawToken       string
-	trustedIssuers map[string]Issuer
+	trustedIssuers TrustedIssuers
 	issuer         Issuer
 	logger         LoggerInterface
 }
@@ -384,10 +422,10 @@ func (provider *Provider) NewVerifier(logger LoggerInterface, verifierConfig Ver
 
 // NewTokenProcessor creates a new TokenProcessor for a trusted issuer.
 // It reads the issuer from the raw token and checks if the issuer is trusted.
-// It verifies the trusted issuer has a non-empty clientID.
+// Trusted issuers are already validated by NewTrustedIssuers.
 func NewTokenProcessor(
 	logger LoggerInterface,
-	trustedIssuers map[string]Issuer,
+	trustedIssuers TrustedIssuers,
 	rawToken string,
 	options ...TokenProcessorOption,
 ) (TokenProcessor, error) {
@@ -400,7 +438,7 @@ func NewTokenProcessor(
 
 	tokenProcessor.trustedIssuers = trustedIssuers
 
-	logger.Debugw("Added trusted issuers to token processor", "trustedIssuers", trustedIssuers)
+	logger.Debugw("Added trusted issuers to token processor", "trustedIssuers", trustedIssuers.Issuers())
 
 	err := tokenProcessor.setIssuer()
 	if err != nil {
@@ -426,7 +464,7 @@ func NewTokenProcessor(
 }
 
 // setIssuer sets the issuer for the token processor.
-// It reads the issuer from the raw token and checks if the issuer is trusted and valid.
+// It reads the issuer from the raw token and checks if the issuer is trusted.
 func (tokenProcessor *TokenProcessor) setIssuer() error {
 	logger := tokenProcessor.logger
 	issuer, err := tokenProcessor.tokenIssuer(SupportedSigningAlgorithms)
@@ -442,13 +480,6 @@ func (tokenProcessor *TokenProcessor) setIssuer() error {
 	}
 
 	logger.Debugw("Matched issuer with trusted issuer", "trustedIssuer", trustedIssuer)
-
-	err = trustedIssuer.validateIssuer(logger)
-	if err != nil {
-		return errors.New("trusted issuer clientID is empty")
-	}
-
-	logger.Debugw("Verified trusted issuer clientID", "clientID", trustedIssuer.ClientID)
 
 	tokenProcessor.issuer = trustedIssuer
 
@@ -536,11 +567,11 @@ func (tokenProcessor *TokenProcessor) tokenIssuer(signAlgorithm []string) (strin
 
 // isTrustedIssuer checks if the issuer is trusted.
 // It's used to create a new TokenProcessor.
-func (tokenProcessor *TokenProcessor) isTrustedIssuer(issuer string, trustedIssuers map[string]Issuer) (Issuer, error) {
+func (tokenProcessor *TokenProcessor) isTrustedIssuer(issuer string, trustedIssuers TrustedIssuers) (Issuer, error) {
 	logger := tokenProcessor.logger
 	logger.Debugw("Checking if issuer is trusted", "issuer", issuer)
-	logger.Debugw("Trusted issuers", "trustedIssuers", trustedIssuers)
-	if trustedIssuer, exists := trustedIssuers[issuer]; exists {
+	logger.Debugw("Trusted issuers", "trustedIssuers", trustedIssuers.Issuers())
+	if trustedIssuer, exists := trustedIssuers.issuersByURL[issuer]; exists {
 		logger.Debugw("Issuer is trusted", "issuer", issuer)
 		return trustedIssuer, nil
 	}
