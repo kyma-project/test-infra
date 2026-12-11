@@ -6,8 +6,13 @@ package oidc
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"time"
 
@@ -43,6 +48,13 @@ var (
 		JWKSURL:   "https://storage.googleapis.com/kyma-mps-prod-artifacts/jaas/oidc/jwks",
 		GithubURL: "https://github.tools.sap",
 		ClientID:  "sre-jenkins-image-builder",
+		// ExpectedJWKSKeyID and ExpectedJWKSKeyModulusHash pin the specific RSA public key
+		// used by the SRE Jenkins OIDC provider. The JWKS is a static file in a GCS bucket,
+		// so pinning detects unauthorized key substitution without requiring job_workflow_ref
+		// support from the Jenkins OIDC provider.
+		// Update both values when SRE rotates the signing key.
+		ExpectedJWKSKeyID:           "ado-oci-token",
+		ExpectedJWKSKeyModulusHash:  "8efc6849ea270a7707a12a906a24db8fc17a74ac5f1625106b77af5f1499ffc0",
 	}
 	TrustedOIDCIssuers = map[string]Issuer{
 		GithubOIDCIssuer.IssuerURL:         GithubOIDCIssuer,
@@ -97,8 +109,17 @@ type Issuer struct {
 	JWKSURL                string `json:"jwks_url" yaml:"jwks_url"`
 	ExpectedJobWorkflowRef string `json:"expected_job_workflow_ref" yaml:"expected_job_workflow_ref"`
 	GithubURL              string `json:"github_url" yaml:"github_url"`
-	// The clientID is used to verify the audience claim in the token.
+	// ClientID is used to verify the audience claim in the token.
 	ClientID string `json:"client_id" yaml:"client_id"`
+	// ExpectedJWKSKeyID pins the key ID (kid) of the expected signing key in the JWKS.
+	// When non-empty, ValidateJWKS rejects any JWKS that does not contain a key with this ID.
+	// This field is optional; issuers that rotate keys dynamically (e.g. GitHub Actions) leave it empty.
+	ExpectedJWKSKeyID string `json:"expected_jwks_key_id" yaml:"expected_jwks_key_id"`
+	// ExpectedJWKSKeyModulusHash is the hex-encoded SHA-256 hash of the raw RSA modulus bytes
+	// of the expected signing key. When non-empty, ValidateJWKS rejects a key whose modulus
+	// does not match, detecting key substitution under the same kid.
+	// Compute with: echo -n "<base64url-modulus>" | python3 -c "import sys,base64,hashlib; n=base64.urlsafe_b64decode(sys.stdin.read()+'=='); print(hashlib.sha256(n).hexdigest())"
+	ExpectedJWKSKeyModulusHash string `json:"expected_jwks_key_modulus_hash" yaml:"expected_jwks_key_modulus_hash"`
 }
 
 func (issuer Issuer) GetGithubURL() string {
@@ -338,6 +359,99 @@ func (claims *Claims) validateExpectations(issuer Issuer) error {
 	}
 	logger.Debugw("Claims validated successfully")
 	return nil
+}
+
+// jwksResponse is the JSON structure of a JWKS endpoint response.
+type jwksResponse struct {
+	Keys []jwksKey `json:"keys"`
+}
+
+// jwksKey represents a single JWK entry in a JWKS response.
+type jwksKey struct {
+	KeyID     string `json:"kid"`
+	KeyType   string `json:"kty"`
+	Algorithm string `json:"alg"`
+	// N is the base64url-encoded RSA modulus.
+	N string `json:"n"`
+}
+
+// ValidateJWKS fetches the JWKS from the issuer's JWKS URL and validates that the
+// signing key matches the pinned values in the issuer configuration.
+// It is a no-op when neither ExpectedJWKSKeyID nor ExpectedJWKSKeyModulusHash is set,
+// allowing issuers that rotate keys dynamically to skip pinning.
+// Call this before NewProviderFromDiscovery to detect key substitution in the JWKS
+// source before any token signature verification takes place.
+func ValidateJWKS(ctx context.Context, logger LoggerInterface, issuer Issuer) error {
+	if issuer.ExpectedJWKSKeyID == "" && issuer.ExpectedJWKSKeyModulusHash == "" {
+		logger.Debugw("JWKS key pinning not configured for issuer, skipping validation", "issuer", issuer.Name)
+		return nil
+	}
+
+	logger.Debugw("Fetching JWKS for key pinning validation", "issuer", issuer.Name, "jwksURL", issuer.JWKSURL)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, issuer.JWKSURL, nil)
+	if err != nil {
+		return fmt.Errorf("failed to create JWKS request for issuer %s: %w", issuer.Name, err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to fetch JWKS for issuer %s: %w", issuer.Name, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("JWKS endpoint returned unexpected status for issuer %s: %d", issuer.Name, resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("failed to read JWKS response body for issuer %s: %w", issuer.Name, err)
+	}
+
+	var jwks jwksResponse
+	if err := json.Unmarshal(body, &jwks); err != nil {
+		return fmt.Errorf("failed to parse JWKS response for issuer %s: %w", issuer.Name, err)
+	}
+
+	for _, key := range jwks.Keys {
+		if key.KeyID != issuer.ExpectedJWKSKeyID {
+			continue
+		}
+
+		logger.Debugw("Found expected key ID in JWKS", "issuer", issuer.Name, "kid", key.KeyID)
+
+		if issuer.ExpectedJWKSKeyModulusHash == "" {
+			logger.Debugw("JWKS key modulus hash pinning not configured, skipping modulus check", "issuer", issuer.Name)
+			return nil
+		}
+
+		actualHash, err := rsaModulusHash(key.N)
+		if err != nil {
+			return fmt.Errorf("failed to compute modulus hash for key %s in issuer %s: %w", key.KeyID, issuer.Name, err)
+		}
+
+		if actualHash != issuer.ExpectedJWKSKeyModulusHash {
+			return fmt.Errorf("JWKS key modulus hash mismatch for issuer %s: key ID %q found but modulus does not match pinned value (got %s, want %s)",
+				issuer.Name, key.KeyID, actualHash, issuer.ExpectedJWKSKeyModulusHash)
+		}
+
+		logger.Debugw("JWKS key pinning validation passed", "issuer", issuer.Name, "kid", key.KeyID)
+		return nil
+	}
+
+	return fmt.Errorf("JWKS key pinning validation failed for issuer %s: expected key ID %q not found in JWKS", issuer.Name, issuer.ExpectedJWKSKeyID)
+}
+
+// rsaModulusHash computes the hex-encoded SHA-256 hash of the raw RSA modulus bytes
+// decoded from the base64url-encoded string n.
+func rsaModulusHash(n string) (string, error) {
+	modulusBytes, err := base64.RawURLEncoding.DecodeString(n)
+	if err != nil {
+		return "", fmt.Errorf("failed to base64url-decode RSA modulus: %w", err)
+	}
+	sum := sha256.Sum256(modulusBytes)
+	return fmt.Sprintf("%x", sum), nil
 }
 
 // NewProviderFromDiscovery creates a new Provider for issuer using OIDC discovery.

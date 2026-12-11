@@ -200,6 +200,16 @@ func (opts *options) verifyToken() error {
 	logger.Infow("Verifier config created")
 
 	ctx := context.Background()
+
+	// Validate the JWKS keys against pinned values before creating the provider.
+	// This detects unauthorized key substitution in the JWKS source (e.g. GCS bucket)
+	// before any token signature verification takes place.
+	if err := tioidc.ValidateJWKS(ctx, logger, tokenProcessor.GetIssuer()); err != nil {
+		return err
+	}
+
+	logger.Infow("JWKS key pinning validation passed", "issuer", tokenProcessor.Issuer())
+
 	// Create a new provider using OIDC discovery to get the public keys.
 	// It uses the issuer from the token to get the OIDC discovery endpoint.
 	provider, err := tioidc.NewProviderFromDiscovery(ctx, logger, tokenProcessor.Issuer())
