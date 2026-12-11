@@ -51,7 +51,7 @@ var _ = Describe("OIDC", func() {
 	Describe("TokenProcessor", func() {
 		var (
 			tokenProcessor TokenProcessor
-			trustedIssuers map[string]Issuer
+			trustedIssuers TrustedIssuers
 			rawToken       []byte
 			mockIssuer     Issuer
 			err            error
@@ -66,9 +66,9 @@ var _ = Describe("OIDC", func() {
 				ClientID:               "testClientID",
 			}
 
-			trustedIssuers = map[string]Issuer{
+			trustedIssuers = TrustedIssuers{issuersByURL: map[string]Issuer{
 				mockIssuer.IssuerURL: mockIssuer,
-			}
+			}}
 
 			rawToken, err = os.ReadFile("test-fixtures/raw-oidc-token")
 			Expect(err).NotTo(HaveOccurred())
@@ -103,25 +103,12 @@ var _ = Describe("OIDC", func() {
 			})
 
 			It("should return an error if issuer is not trusted", func() {
-				tokenProcessor.trustedIssuers = map[string]Issuer{
+				tokenProcessor.trustedIssuers = TrustedIssuers{issuersByURL: map[string]Issuer{
 					"https://untrusted.issuer": mockIssuer,
-				}
+				}}
 				err := tokenProcessor.setIssuer()
 				Expect(err).To(HaveOccurred(), "Expected an error, but got none")
 				Expect(err).To(MatchError(fmt.Sprintf("issuer %s is not trusted", mockIssuer.IssuerURL), "Expected error message to match"))
-			})
-
-			It("should return an error if issuer is  not valid", func() {
-				tokenProcessor.trustedIssuers[mockIssuer.IssuerURL] = Issuer{
-					Name:      "mock",
-					IssuerURL: "https://mock.issuer",
-					JWKSURL:   "https://mock.issuer/jwks",
-					ClientID:  "",
-				}
-
-				err := tokenProcessor.setIssuer()
-				Expect(err).To(HaveOccurred(), "Expected an error, but got none")
-				Expect(err).To(MatchError("trusted issuer clientID is empty"), "Expected error message to match")
 			})
 		})
 	})

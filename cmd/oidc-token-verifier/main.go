@@ -25,6 +25,7 @@ type options struct {
 	debug                   bool
 	oidcTokenExpirationTime int // OIDC token expiration time in minutes
 	outputPath              string
+	trustedIssuersFile      string // Path to the JSON file with the list of trusted OIDC issuers
 }
 
 var (
@@ -44,6 +45,8 @@ func NewRootCmd() *cobra.Command {
 	rootCmd.PersistentFlags().BoolVarP(&opts.debug, "debug", "d", false, "Enable debug mode")
 	rootCmd.PersistentFlags().IntVarP(&opts.oidcTokenExpirationTime, "oidc-token-expiration-time", "e", 10, "OIDC token expiration time in minutes")
 	rootCmd.PersistentFlags().StringVarP(&opts.outputPath, "output-path", "o", "/oidc-verifier-output.json", "Path to the file where the output data will be saved")
+	rootCmd.PersistentFlags().StringVarP(&opts.trustedIssuersFile, "trusted-issuers-file", "i", "", "Path to the JSON file with the list of trusted OIDC issuers")
+	_ = rootCmd.MarkPersistentFlagRequired("trusted-issuers-file")
 	return rootCmd
 }
 
@@ -147,6 +150,25 @@ func isTokenProvided(logger Logger, opts *options) error {
 	return nil
 }
 
+// loadTrustedIssuers reads and validates the trusted OIDC issuers from the JSON file.
+func loadTrustedIssuers(logger Logger, path string) (tioidc.TrustedIssuers, error) {
+	trustedIssuersFile, err := os.Open(path)
+	if err != nil {
+		return tioidc.TrustedIssuers{}, fmt.Errorf("open trusted issuers file: %w", err)
+	}
+	defer trustedIssuersFile.Close()
+
+	trustedIssuers, err := tioidc.ParseTrustedIssuersJSON(logger, trustedIssuersFile)
+	if err != nil {
+		return tioidc.TrustedIssuers{}, fmt.Errorf("parse trusted issuers file %s: %w", path, err)
+	}
+
+	logger.Infow("Loaded trusted issuers", "path", path, "trustedIssuers", trustedIssuers.Names())
+	logger.Debugw("Loaded trusted issuers details", "trustedIssuers", trustedIssuers.Issuers())
+
+	return trustedIssuers, nil
+}
+
 // extractClaims verifies the OIDC token.
 // The OIDC token is read from the file specified by the --token flag or the AUTHORIZATION environment variable.
 // It returns an error if the token validation failed.
@@ -174,11 +196,15 @@ func (opts *options) verifyToken() error {
 		return err
 	}
 
+	trustedIssuers, err := loadTrustedIssuers(logger, opts.trustedIssuersFile)
+	if err != nil {
+		return err
+	}
+
 	// Create a new token processor
 	// It reads issuer from the token and verifies if the issuer is trusted.
 	// The tokenProcessor is a main object that is used to verify the token and extract the claim values.
-	// TODO(dekiel): add support for providing trusted issuers instead of using the value from the package.
-	tokenProcessor, err := tioidc.NewTokenProcessor(logger, tioidc.TrustedOIDCIssuers, opts.token)
+	tokenProcessor, err := tioidc.NewTokenProcessor(logger, trustedIssuers, opts.token)
 	if err != nil {
 		return err
 	}

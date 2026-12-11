@@ -8,6 +8,7 @@ import (
 
 	// "fmt"
 	"os"
+	"strings"
 
 	// "time"
 
@@ -26,7 +27,8 @@ var _ = Describe("OIDC", func() {
 		err error
 
 		logger         *zap.SugaredLogger
-		trustedIssuers map[string]tioidc.Issuer
+		fakeIssuer     tioidc.Issuer
+		trustedIssuers tioidc.TrustedIssuers
 		rawToken       []byte
 		verifierConfig tioidc.VerifierConfig
 		tokenProcessor tioidc.TokenProcessor
@@ -38,15 +40,74 @@ var _ = Describe("OIDC", func() {
 
 		logger = l.Sugar()
 
-		trustedIssuers = map[string]tioidc.Issuer{
-			"https://fakedings.dev-gcp.nais.io/fake": {
-				Name:                   "github",
-				IssuerURL:              "https://fakedings.dev-gcp.nais.io/fake",
-				JWKSURL:                "https://fakedings.dev-gcp.nais.io/fake/jwks",
-				ExpectedJobWorkflowRef: "kyma-project/test-infra/.github/workflows/verify-oidc-token.yml@refs/heads/main",
-				ClientID:               "testClientID",
-			},
+		fakeIssuer = tioidc.Issuer{
+			Name:                   "github",
+			IssuerURL:              "https://fakedings.dev-gcp.nais.io/fake",
+			JWKSURL:                "https://fakedings.dev-gcp.nais.io/fake/jwks",
+			ExpectedJobWorkflowRef: "kyma-project/test-infra/.github/workflows/verify-oidc-token.yml@refs/heads/main",
+			ClientID:               "testClientID",
 		}
+		trustedIssuers = mustNewTrustedIssuers(logger, fakeIssuer)
+	})
+
+	Describe("NewTrustedIssuers", func() {
+		It("should create trusted issuers from valid issuers", func() {
+			otherIssuer := tioidc.Issuer{
+				Name:      "other",
+				IssuerURL: "https://other.example.com",
+				JWKSURL:   "https://other.example.com/jwks",
+				ClientID:  "otherClientID",
+			}
+
+			trustedIssuers, err := tioidc.NewTrustedIssuers(logger, []tioidc.Issuer{otherIssuer, fakeIssuer})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(trustedIssuers.Issuers()).To(Equal([]tioidc.Issuer{fakeIssuer, otherIssuer}))
+			Expect(trustedIssuers.Names()).To(Equal([]string{"github", "other"}))
+		})
+
+		It("should return an error when the issuers list is empty", func() {
+			_, err := tioidc.NewTrustedIssuers(logger, nil)
+			Expect(err).To(MatchError("trusted issuers list is empty"))
+		})
+
+		It("should return an error when an issuer is invalid", func() {
+			fakeIssuer.ClientID = ""
+			_, err := tioidc.NewTrustedIssuers(logger, []tioidc.Issuer{fakeIssuer})
+			Expect(err).To(MatchError(`invalid trusted issuer "github": issuer clientID is empty`))
+		})
+
+		It("should return an error when issuer URLs are duplicated", func() {
+			_, err := tioidc.NewTrustedIssuers(logger, []tioidc.Issuer{fakeIssuer, fakeIssuer})
+			Expect(err).To(MatchError("duplicated trusted issuer URL https://fakedings.dev-gcp.nais.io/fake"))
+		})
+	})
+
+	Describe("ParseTrustedIssuersJSON", func() {
+		It("should parse a valid JSON list of issuers", func() {
+			issuersJSON := `[{"name":"github","issuer_url":"https://fakedings.dev-gcp.nais.io/fake",` +
+				`"jwks_url":"https://fakedings.dev-gcp.nais.io/fake/jwks",` +
+				`"expected_job_workflow_ref":"kyma-project/test-infra/.github/workflows/verify-oidc-token.yml@refs/heads/main",` +
+				`"client_id":"testClientID"}]`
+
+			trustedIssuers, err := tioidc.ParseTrustedIssuersJSON(logger, strings.NewReader(issuersJSON))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(trustedIssuers.Issuers()).To(Equal([]tioidc.Issuer{fakeIssuer}))
+		})
+
+		It("should return an error for malformed JSON", func() {
+			_, err := tioidc.ParseTrustedIssuersJSON(logger, strings.NewReader(`[{"name":`))
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("should return an error for unknown fields", func() {
+			_, err := tioidc.ParseTrustedIssuersJSON(logger, strings.NewReader(`[{"name":"github","unknown":"value"}]`))
+			Expect(err).To(MatchError(ContainSubstring(`unknown field "unknown"`)))
+		})
+
+		It("should return an error for an empty list", func() {
+			_, err := tioidc.ParseTrustedIssuersJSON(logger, strings.NewReader(`[]`))
+			Expect(err).To(MatchError("trusted issuers list is empty"))
+		})
 	})
 
 	Describe("SkipExpiryCheck", func() {
@@ -77,7 +138,7 @@ var _ = Describe("OIDC", func() {
 			verifierConfig, err := tokenProcessor.NewVerifierConfig()
 			Expect(err).NotTo(HaveOccurred())
 			Expect(verifierConfig).To(BeAssignableToTypeOf(tioidc.VerifierConfig{}))
-			Expect(verifierConfig.ClientID).To(Equal(trustedIssuers["https://fakedings.dev-gcp.nais.io/fake"].ClientID))
+			Expect(verifierConfig.ClientID).To(Equal(fakeIssuer.ClientID))
 			Expect(verifierConfig.SupportedSigningAlgs).To(Equal(tioidc.SupportedSigningAlgorithms))
 			Expect(verifierConfig.SkipExpiryCheck).To(BeFalse())
 			Expect(verifierConfig.SkipClientIDCheck).To(BeFalse())
@@ -114,30 +175,15 @@ var _ = Describe("OIDC", func() {
 				Expect(tokenProcessor).To(BeAssignableToTypeOf(tioidc.TokenProcessor{}))
 			})
 		})
-		When("issuer with empty clientID is provided", func() {
-			It("should return an error", func() {
-				// Empty issuer clientID
-				issuer := trustedIssuers["https://fakedings.dev-gcp.nais.io/fake"]
-				issuer.ClientID = ""
-				trustedIssuers["https://fakedings.dev-gcp.nais.io/fake"] = issuer
-
-				tokenProcessor, err := tioidc.NewTokenProcessor(logger, trustedIssuers, string(rawToken))
-				Expect(err).To(HaveOccurred())
-				Expect(err).To(MatchError("failed to set issuer: trusted issuer clientID is empty"))
-				Expect(tokenProcessor).To(Equal(tioidc.TokenProcessor{}))
-			})
-		})
 		When("issuer is not trusted", func() {
 			It("should return an error", func() {
 				// Untrusted issuer
-				trustedIssuers = map[string]tioidc.Issuer{
-					"https://other-trusted.fakedings.dev-gcp.nais.io/fake": {
-						Name:      "github",
-						IssuerURL: "https://other-trusted.fakedings.dev-gcp.nais.io/fake",
-						JWKSURL:   "https://other-trusted.fakedings.dev-gcp.nais.io/fake/jwks",
-						ClientID:  "testClientID",
-					},
-				}
+				trustedIssuers = mustNewTrustedIssuers(logger, tioidc.Issuer{
+					Name:      "github",
+					IssuerURL: "https://other-trusted.fakedings.dev-gcp.nais.io/fake",
+					JWKSURL:   "https://other-trusted.fakedings.dev-gcp.nais.io/fake/jwks",
+					ClientID:  "testClientID",
+				})
 
 				tokenProcessor, err = tioidc.NewTokenProcessor(logger, trustedIssuers, string(rawToken))
 				Expect(err).To(HaveOccurred())
@@ -147,7 +193,7 @@ var _ = Describe("OIDC", func() {
 		})
 		When("no trustedIssuers are provided", func() {
 			It("should return an error", func() {
-				tokenProcessor, err := tioidc.NewTokenProcessor(logger, nil, string(rawToken))
+				tokenProcessor, err := tioidc.NewTokenProcessor(logger, tioidc.TrustedIssuers{}, string(rawToken))
 				Expect(err).To(HaveOccurred())
 				Expect(err).To(MatchError("failed to set issuer: issuer https://fakedings.dev-gcp.nais.io/fake is not trusted"))
 				Expect(tokenProcessor).To(Equal(tioidc.TokenProcessor{}))
@@ -229,14 +275,8 @@ var _ = Describe("OIDC", func() {
 
 				When("trusted issuer ExpectedJobWorkflowRef is not set", func() {
 					It("should return no error", func() {
-						trustedIssuers = map[string]tioidc.Issuer{
-							"https://fakedings.dev-gcp.nais.io/fake": {
-								Name:      "github",
-								IssuerURL: "https://fakedings.dev-gcp.nais.io/fake",
-								JWKSURL:   "https://fakedings.dev-gcp.nais.io/fake/jwks",
-								ClientID:  "testClientID",
-							},
-						}
+						fakeIssuer.ExpectedJobWorkflowRef = ""
+						trustedIssuers = mustNewTrustedIssuers(logger, fakeIssuer)
 						tokenProcessor, err = tioidc.NewTokenProcessor(logger, trustedIssuers, string(rawToken))
 						Expect(err).NotTo(HaveOccurred())
 						Expect(tokenProcessor).NotTo(BeNil())
@@ -505,3 +545,9 @@ var _ = Describe("OIDC", func() {
 		})
 	})
 })
+
+func mustNewTrustedIssuers(logger *zap.SugaredLogger, issuers ...tioidc.Issuer) tioidc.TrustedIssuers {
+	trustedIssuers, err := tioidc.NewTrustedIssuers(logger, issuers)
+	Expect(err).NotTo(HaveOccurred())
+	return trustedIssuers
+}
