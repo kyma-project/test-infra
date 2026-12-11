@@ -14,15 +14,30 @@ resource "google_service_account" "release_log_uploader" {
 }
 
 resource "google_service_account_iam_member" "release_log_uploader_wif_public_github" {
+  for_each = toset(var.release_log_uploader_workflow_names)
+
   service_account_id = google_service_account.release_log_uploader.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principal://iam.googleapis.com/${module.gh_com_kyma_project_workload_identity_federation.pool_name}/subject/repository_id:${data.github_repository.compliancy_public.repo_id}:repository_owner_id:${data.github_organization.kyma_project.id}:workflow:${var.release_log_uploader_workflow_name}"
+  member             = "principal://iam.googleapis.com/${module.gh_com_kyma_project_workload_identity_federation.pool_name}/subject/repository_id:${data.github_repository.compliancy_public.repo_id}:repository_owner_id:${data.github_organization.kyma_project.id}:workflow:${each.value}"
 }
 
 resource "google_service_account_iam_member" "release_log_uploader_wif_internal_github" {
+  for_each = toset(var.release_log_uploader_workflow_names)
+
   service_account_id = google_service_account.release_log_uploader.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principal://iam.googleapis.com/${local.internal_github_wif_pool_name}/subject/repository_id:${data.github_repository.compliancy_internal.repo_id}:repository_owner_id:${data.github_organization.kyma_internal.id}:workflow:${var.release_log_uploader_workflow_name}"
+  member             = "principal://iam.googleapis.com/${local.internal_github_wif_pool_name}/subject/repository_id:${data.github_repository.compliancy_internal.repo_id}:repository_owner_id:${data.github_organization.kyma_internal.id}:workflow:${each.value}"
+}
+
+# Keep the pre-existing single-workflow bindings in place when switching to for_each.
+moved {
+  from = google_service_account_iam_member.release_log_uploader_wif_public_github
+  to   = google_service_account_iam_member.release_log_uploader_wif_public_github["Release report"]
+}
+
+moved {
+  from = google_service_account_iam_member.release_log_uploader_wif_internal_github
+  to   = google_service_account_iam_member.release_log_uploader_wif_internal_github["Release report"]
 }
 
 resource "google_storage_bucket_iam_member" "release_log_uploader_logs_bucket_access" {
