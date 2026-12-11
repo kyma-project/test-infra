@@ -14,10 +14,10 @@ This action checks out a repository so your workflow can access its contents. It
 | **fetch-depth**  | The number of commits to fetch. It must be greater than or equal to 4 for the sanity check to pass.      | false    | `5`      |
 
 ## Usage
-To use this custom checkout action in your workflow, add the following step:
+To use this custom checkout action in your workflow, add the following step. Replace `<commit-sha>` with the full SHA of a commit on the `main` branch:
 ```yaml
 - name: Checkout PR code
-  uses: kyma-project/test-infra/.github/actions/checkout@main
+  uses: kyma-project/test-infra/.github/actions/checkout@<commit-sha> # main
 ```
 
 ## How It Works
