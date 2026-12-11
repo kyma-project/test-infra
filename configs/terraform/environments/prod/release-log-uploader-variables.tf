@@ -4,10 +4,13 @@ variable "release_log_uploader_service_account_name" {
   default     = "release-log-uploader"
 }
 
-variable "release_log_uploader_workflow_name" {
-  type        = string
-  description = "The name of the GitHub Actions workflow (as defined in the 'name:' field) that uploads release logs."
-  default     = "Release report"
+variable "release_log_uploader_workflow_names" {
+  type        = list(string)
+  description = "Names of the GitHub Actions workflows (as defined in the 'name:' field) allowed to upload release logs."
+  default = [
+    "Release report",
+    "Upload Release Report (Manual)",
+  ]
 }
 
 variable "release_log_uploader_logs_bucket_name" {
