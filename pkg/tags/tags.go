@@ -3,7 +3,6 @@ package tags
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"regexp"
 	"text/template"
 	"time"
@@ -25,11 +24,6 @@ type Tagger struct {
 	PRNumber  string
 	Time      time.Time
 	Date      string
-}
-
-func (tg *Tagger) Env(key string) string {
-	tg.logger.Debugw("reading environment variable", "variable_name", key, "variable_value", os.Getenv(key))
-	return os.Getenv(key)
 }
 
 func (tg *Tagger) ParseTags() ([]Tag, error) {
