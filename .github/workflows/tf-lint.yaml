@@ -18,7 +18,7 @@ jobs:
           path: test-infra
 
       - name: Checkout PR code
-        uses: kyma-project/test-infra/.github/actions/checkout@d21a49edd932159aefda5800f5f2db75753ce768 # main
+        uses: kyma-project/test-infra/.github/actions/checkout@dc24fb71668a7de761c1567ca585229a6813e4c2 # main
 
       - name: Setup TFLint
         uses: step-security/setup-tflint@f4844c558031aa1e2987d5efc304a01afb6d8fa0 # v6.3.2
