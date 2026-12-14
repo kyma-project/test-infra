@@ -600,7 +600,6 @@ func Test_getTags(t *testing.T) {
 		pr             string
 		sha            string
 		tagTemplate    tags.Tag
-		env            map[string]string
 		additionalTags []tags.Tag
 		expectErr      bool
 		expectResult   []tags.Tag
@@ -652,22 +651,19 @@ func Test_getTags(t *testing.T) {
 			tagTemplate: tags.Tag{Name: "TagTemplate", Value: `v{{ .ASD }}`},
 		},
 		{
-			name:        "custom template, additional fields, env variable",
+			name:        "custom template, additional fields",
 			expectErr:   false,
 			sha:         "da39a3ee5e6b4b0d3255bfef95601890afd80709",
 			tagTemplate: tags.Tag{Name: "TagTemplate", Value: `{{ .ShortSHA }}`},
-			env:         map[string]string{"CUSTOM_ENV": "customEnvValue"},
 			additionalTags: []tags.Tag{
 				{Name: "latest", Value: "latest"},
 				{Name: "Test", Value: "cookie"},
 				{Name: "AnotherTest", Value: `{{ .CommitSHA }}`},
-				{Name: "TestEnv", Value: `{{ .Env "CUSTOM_ENV" }}`},
 			},
 			expectResult: []tags.Tag{
 				{Name: "latest", Value: "latest"},
 				{Name: "Test", Value: "cookie"},
 				{Name: "AnotherTest", Value: `da39a3ee5e6b4b0d3255bfef95601890afd80709`},
-				{Name: "TestEnv", Value: "customEnvValue"},
 				{Name: "TagTemplate", Value: "da39a3ee"},
 			},
 		},
@@ -679,9 +675,6 @@ func Test_getTags(t *testing.T) {
 				t.Errorf("got error but didn't want to: %s", err)
 			}
 			logger := zapLogger.Sugar()
-			for k, v := range c.env {
-				t.Setenv(k, v)
-			}
 			got, err := getTags(logger, c.pr, c.sha, append(c.additionalTags, c.tagTemplate))
 			if err != nil && !c.expectErr {
 				t.Errorf("got error but didn't want to: %s", err)

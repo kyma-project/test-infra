@@ -32,9 +32,10 @@ func TestTagger_ParseTags(t *testing.T) {
 			expErr:   true,
 		},
 		{
-			name:     "tag is v20220602-test",
+			name:     "fail, environment variables are not accessible from tag template",
 			template: []Tag{{Name: "Test", Value: `v{{ .Date }}-{{ .Env "test-var" }}`}},
-			expected: Tag{Name: "Test", Value: "v20220602-test"},
+			expected: Tag{},
+			expErr:   true,
 		},
 	}
 	for _, c := range tc {
@@ -58,6 +59,8 @@ func TestTagger_ParseTags(t *testing.T) {
 				if !c.expErr {
 					t.Errorf("BuildTag caught error but didn't want to: %v", err)
 				}
+			} else if c.expErr {
+				t.Errorf("BuildTag expected error but got none, tags: %v", got)
 			} else {
 				for _, tt := range got {
 					if tt != c.expected {
