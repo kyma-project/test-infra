@@ -14,6 +14,12 @@ variable "pull_unit_test_go_reusable_workflow_ref" {
   description = "Value of the GitHub OIDC token job_workflow_ref claim for the pull-unit-test-go reusable workflow in the public test-infra repository"
 }
 
+variable "go_lint_internal_github_reusable_workflow_ref" {
+  type        = string
+  default     = "kyma/neighbors-github-actions/.github/workflows/go-lint.yml@refs/heads/main"
+  description = "Value of the GitHub OIDC token job_workflow_ref claim for the go-lint reusable workflow in the neighbors-github-actions repository on internal GitHub"
+}
+
 # ==============================================================================
 # test-infra-private-repo-access — GitHub App credentials + WIF access
 # ==============================================================================
@@ -116,6 +122,24 @@ resource "google_secret_manager_secret_iam_member" "pull_unit_test_go_test_infra
   secret_id = google_secret_manager_secret.test_infra_private_repo_access_internal_private_key.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "principalSet://iam.googleapis.com/${module.gh_com_kyma_project_workload_identity_federation.pool_name}/attribute.reusable_workflow_ref/${var.pull_unit_test_go_reusable_workflow_ref}"
+}
+
+# ------------------------------------------------------------------------------
+# IAM — grant internal GitHub go-lint reusable workflow secretAccessor via WIF
+# ------------------------------------------------------------------------------
+
+resource "google_secret_manager_secret_iam_member" "go_lint_internal_github_test_infra_private_repo_access_internal_app_id_reader" {
+  project   = var.gcp_project_id
+  secret_id = google_secret_manager_secret.test_infra_private_repo_access_internal_app_id.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "principalSet://iam.googleapis.com/${local.internal_github_wif_pool_name}/attribute.reusable_workflow_ref/${var.go_lint_internal_github_reusable_workflow_ref}"
+}
+
+resource "google_secret_manager_secret_iam_member" "go_lint_internal_github_test_infra_private_repo_access_internal_private_key_reader" {
+  project   = var.gcp_project_id
+  secret_id = google_secret_manager_secret.test_infra_private_repo_access_internal_private_key.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "principalSet://iam.googleapis.com/${local.internal_github_wif_pool_name}/attribute.reusable_workflow_ref/${var.go_lint_internal_github_reusable_workflow_ref}"
 }
 
 # ------------------------------------------------------------------------------
