@@ -5,7 +5,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.tools.sap/kyma/neighbors-contracts/go/logging/v2"
 )
 
 var _ = Describe("BufferLogger", func() {
@@ -86,8 +85,8 @@ var _ = Describe("BufferLogger", func() {
 
 		It("should return a Logger, not a concrete type", func() {
 			// This is the key difference from the old package.
-			// With() must return LoggerInterface so we maintain abstraction.
-			var child logging.LoggerInterface = buf.With("key", "val")
+			// With() must return Logger so we maintain abstraction.
+			var child Logger = buf.With("key", "val")
 			Expect(child).NotTo(BeNil())
 		})
 
