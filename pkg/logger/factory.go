@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/blendle/zapdriver"
-	"github.tools.sap/kyma/neighbors-contracts/go/logging/v2"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
@@ -69,7 +68,7 @@ type Config struct {
 //	    panic(err)
 //	}
 //	defer l.Sync()
-func New(ctx context.Context, cfg Config) (logging.LoggerInterface, error) {
+func New(ctx context.Context, cfg Config) (Logger, error) {
 	level, err := parseLevel(cfg.Level)
 	if err != nil {
 		return nil, err

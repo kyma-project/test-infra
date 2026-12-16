@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	gcplogging "cloud.google.com/go/logging"
-	"github.tools.sap/kyma/neighbors-contracts/go/logging/v2"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -22,10 +21,10 @@ type GCPLogger struct {
 }
 
 // Compile-time check.
-var _ logging.LoggerInterface = (*GCPLogger)(nil)
+var _ Logger = (*GCPLogger)(nil)
 
 // With creates a child logger with additional context fields.
-func (l *GCPLogger) With(args ...interface{}) logging.LoggerInterface {
+func (l *GCPLogger) With(args ...interface{}) Logger {
 	return &GCPLogger{
 		SugaredLogger: l.SugaredLogger.With(args...),
 		client:        l.client,
@@ -34,7 +33,7 @@ func (l *GCPLogger) With(args ...interface{}) logging.LoggerInterface {
 
 // WithSpanContext creates a child logger enriched with GCP Cloud Logging
 // trace correlation fields extracted from the span context in ctx.
-func (l *GCPLogger) WithSpanContext(ctx context.Context, projectID string) (logging.LoggerInterface, error) {
+func (l *GCPLogger) WithSpanContext(ctx context.Context, projectID string) (Logger, error) {
 	return withSpanContext(ctx, l, projectID)
 }
 

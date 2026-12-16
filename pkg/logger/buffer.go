@@ -5,7 +5,6 @@ import (
 	"context"
 
 	"github.com/blendle/zapdriver"
-	"github.tools.sap/kyma/neighbors-contracts/go/logging/v2"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
@@ -20,12 +19,12 @@ type BufferLogger struct {
 }
 
 // Compile-time check.
-var _ logging.LoggerInterface = (*BufferLogger)(nil)
+var _ Logger = (*BufferLogger)(nil)
 
 // With creates a child logger with additional context fields.
 // Same override as ConsoleLogger — wraps the returned SugaredLogger
 // back into BufferLogger so it still writes to the same buffer.
-func (l *BufferLogger) With(args ...interface{}) logging.LoggerInterface {
+func (l *BufferLogger) With(args ...interface{}) Logger {
 	return &BufferLogger{
 		SugaredLogger: l.SugaredLogger.With(args...),
 		Buffer:        l.Buffer,
@@ -34,7 +33,7 @@ func (l *BufferLogger) With(args ...interface{}) logging.LoggerInterface {
 
 // WithSpanContext creates a child logger enriched with GCP Cloud Logging
 // trace correlation fields extracted from the span context in ctx.
-func (l *BufferLogger) WithSpanContext(ctx context.Context, projectID string) (logging.LoggerInterface, error) {
+func (l *BufferLogger) WithSpanContext(ctx context.Context, projectID string) (Logger, error) {
 	return withSpanContext(ctx, l, projectID)
 }
 
