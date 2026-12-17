@@ -52,7 +52,6 @@ jobs:
     uses: kyma-project/test-infra/.github/workflows/pull-unit-test-go.yaml@main
     permissions:
       contents: read
-      id-token: write
       pull-requests: read
     needs: detect-changed-files
     if: ${{ contains(needs.detect-changed-files.outputs.files, 'pull-unit-test-go-filter') }}
