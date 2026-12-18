@@ -11,7 +11,7 @@ jobs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
       - name: Checkout
-        uses: kyma-project/test-infra/.github/actions/checkout@b6686cfea7575d7e8a321cbc4f663cde3842ae0c # main
+        uses: kyma-project/test-infra/.github/actions/checkout@aebd72c4b6f6ab8ed14d4f4efbb7b52e4ab3ae4b # main
 
       - name: Generate matrix
         id: set-matrix
@@ -54,7 +54,7 @@ jobs:
       matrix: ${{ fromJson(needs.generate-matrix.outputs.matrix) }}
     steps:
       - name: Checkout
-        uses: kyma-project/test-infra/.github/actions/checkout@b6686cfea7575d7e8a321cbc4f663cde3842ae0c # main
+        uses: kyma-project/test-infra/.github/actions/checkout@aebd72c4b6f6ab8ed14d4f4efbb7b52e4ab3ae4b # main
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -91,7 +91,7 @@ jobs:
       matrix: ${{ fromJson(needs.generate-matrix.outputs.matrix) }}
     steps:
       - name: Checkout
-        uses: kyma-project/test-infra/.github/actions/checkout@b6686cfea7575d7e8a321cbc4f663cde3842ae0c # main
+        uses: kyma-project/test-infra/.github/actions/checkout@aebd72c4b6f6ab8ed14d4f4efbb7b52e4ab3ae4b # main
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
