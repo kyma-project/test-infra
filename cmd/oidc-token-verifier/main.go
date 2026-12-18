@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/kyma-project/test-infra/pkg/logging"
@@ -151,7 +153,7 @@ func isTokenProvided(logger Logger, opts *options) error {
 }
 
 // loadTrustedIssuers reads and validates the trusted OIDC issuers from the JSON file.
-// Unknown fields are rejected to catch misconfigured issuer definitions.
+// Unknown fields and any data after the issuer list are rejected to catch misconfigured issuer definitions.
 func loadTrustedIssuers(logger Logger, path string) (tioidc.TrustedIssuers, error) {
 	trustedIssuersFile, err := os.Open(path)
 	if err != nil {
@@ -164,6 +166,10 @@ func loadTrustedIssuers(logger Logger, path string) (tioidc.TrustedIssuers, erro
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&issuers); err != nil {
 		return tioidc.TrustedIssuers{}, fmt.Errorf("decode trusted issuers file %s: %w", path, err)
+	}
+	// Decode reads only the first JSON value, so anything other than EOF means trailing data.
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return tioidc.TrustedIssuers{}, fmt.Errorf("decode trusted issuers file %s: unexpected data after issuer list", path)
 	}
 
 	trustedIssuers, err := tioidc.NewTrustedIssuers(logger, issuers)

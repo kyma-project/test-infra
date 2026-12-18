@@ -130,6 +130,9 @@ var _ = Describe("Output", func() {
 })
 
 var _ = Describe("loadTrustedIssuers", func() {
+	const validIssuersJSON = `[{"name":"test-issuer","issuer_url":"https://test-issuer.com",` +
+		`"jwks_url":"https://test-issuer.com/jwks","github_url":"https://github-test.com","client_id":"test-client-id"}]`
+
 	var logger Logger
 
 	BeforeEach(func() {
@@ -138,9 +141,7 @@ var _ = Describe("loadTrustedIssuers", func() {
 
 	It("should load trusted issuers from a valid JSON file", func() {
 		trustedIssuersPath := filepath.Join(GinkgoT().TempDir(), "trusted-issuers.json")
-		issuersJSON := `[{"name":"test-issuer","issuer_url":"https://test-issuer.com",` +
-			`"jwks_url":"https://test-issuer.com/jwks","github_url":"https://github-test.com","client_id":"test-client-id"}]`
-		Expect(os.WriteFile(trustedIssuersPath, []byte(issuersJSON), 0o600)).To(Succeed())
+		Expect(os.WriteFile(trustedIssuersPath, []byte(validIssuersJSON+"\n"), 0o600)).To(Succeed())
 
 		trustedIssuers, err := loadTrustedIssuers(logger, trustedIssuersPath)
 		Expect(err).NotTo(HaveOccurred())
@@ -167,6 +168,19 @@ var _ = Describe("loadTrustedIssuers", func() {
 		_, err := loadTrustedIssuers(logger, trustedIssuersPath)
 		Expect(err).To(MatchError(ContainSubstring(`unknown field "unknown"`)))
 	})
+
+	DescribeTable("should return an error when the file contains data after the issuer list",
+		func(fileContent string) {
+			trustedIssuersPath := filepath.Join(GinkgoT().TempDir(), "trusted-issuers.json")
+			Expect(os.WriteFile(trustedIssuersPath, []byte(fileContent), 0o600)).To(Succeed())
+
+			_, err := loadTrustedIssuers(logger, trustedIssuersPath)
+			Expect(err).To(MatchError(ContainSubstring("unexpected data after issuer list")))
+		},
+		Entry("trailing malformed data", validIssuersJSON+` garbage`),
+		Entry("second JSON value", validIssuersJSON+` [{"name":"second-issuer"}]`),
+		Entry("trailing closing bracket", validIssuersJSON+` ]`),
+	)
 
 	It("should return an error when the file contains invalid issuers", func() {
 		trustedIssuersPath := filepath.Join(GinkgoT().TempDir(), "trusted-issuers.json")
