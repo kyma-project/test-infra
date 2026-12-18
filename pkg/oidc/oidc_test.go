@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
-
-	// "fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
-
-	// "time"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -501,6 +499,149 @@ var _ = Describe("OIDC", func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(verifier).NotTo(BeNil())
 				Expect(verifier).To(BeAssignableToTypeOf(tioidc.TokenVerifier{}))
+			})
+		})
+	})
+
+	Describe("ValidateJWKS", func() {
+		const (
+			testKeyID           = "test-key-id"
+			testModulusB64URL   = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+			testModulusHash     = "630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd"
+			otherModulusB64URL  = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA"
+			otherModulusHash    = "ae216c2ef5247a3782c135efa279a3e4cdc61094270f5d2be58c6204b7a612c9"
+		)
+
+		var (
+			ctx        context.Context
+			testServer *httptest.Server
+			issuer     tioidc.Issuer
+		)
+
+		BeforeEach(func() {
+			ctx = context.Background()
+		})
+
+		AfterEach(func() {
+			if testServer != nil {
+				testServer.Close()
+			}
+		})
+
+		buildJWKS := func(keyID, modulusB64URL string) string {
+			return fmt.Sprintf(`{"keys":[{"kid":%q,"kty":"RSA","alg":"RS256","use":"sig","n":%q,"e":"AQAB"}]}`,
+				keyID, modulusB64URL)
+		}
+
+		startServer := func(statusCode int, body string) *httptest.Server {
+			return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(statusCode)
+				_, _ = w.Write([]byte(body))
+			}))
+		}
+
+		When("issuer has no pinning configured", func() {
+			It("skips validation and returns no error", func() {
+				issuer = tioidc.Issuer{
+					Name:    "no-pinning",
+					JWKSURL: "https://unused.example.com/jwks",
+				}
+				err := tioidc.ValidateJWKS(ctx, logger, issuer)
+				Expect(err).NotTo(HaveOccurred())
+			})
+		})
+
+		When("issuer has only key ID pinned", func() {
+			It("returns no error when the expected key ID is present in JWKS", func() {
+				testServer = startServer(http.StatusOK, buildJWKS(testKeyID, testModulusB64URL))
+				issuer = tioidc.Issuer{
+					Name:              "kid-only",
+					JWKSURL:           testServer.URL,
+					ExpectedJWKSKeyID: testKeyID,
+				}
+				err := tioidc.ValidateJWKS(ctx, logger, issuer)
+				Expect(err).NotTo(HaveOccurred())
+			})
+
+			It("returns an error when the expected key ID is absent from JWKS", func() {
+				testServer = startServer(http.StatusOK, buildJWKS("different-key-id", testModulusB64URL))
+				issuer = tioidc.Issuer{
+					Name:              "kid-only",
+					JWKSURL:           testServer.URL,
+					ExpectedJWKSKeyID: testKeyID,
+				}
+				err := tioidc.ValidateJWKS(ctx, logger, issuer)
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring(testKeyID))
+			})
+		})
+
+		When("issuer has both key ID and modulus hash pinned", func() {
+			It("returns no error when key ID and modulus hash match", func() {
+				testServer = startServer(http.StatusOK, buildJWKS(testKeyID, testModulusB64URL))
+				issuer = tioidc.Issuer{
+					Name:                       "full-pinning",
+					JWKSURL:                    testServer.URL,
+					ExpectedJWKSKeyID:          testKeyID,
+					ExpectedJWKSKeyModulusHash: testModulusHash,
+				}
+				err := tioidc.ValidateJWKS(ctx, logger, issuer)
+				Expect(err).NotTo(HaveOccurred())
+			})
+
+			It("returns an error when key ID matches but modulus hash does not", func() {
+				testServer = startServer(http.StatusOK, buildJWKS(testKeyID, otherModulusB64URL))
+				issuer = tioidc.Issuer{
+					Name:                       "full-pinning",
+					JWKSURL:                    testServer.URL,
+					ExpectedJWKSKeyID:          testKeyID,
+					ExpectedJWKSKeyModulusHash: testModulusHash,
+				}
+				err := tioidc.ValidateJWKS(ctx, logger, issuer)
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("modulus does not match"))
+				Expect(err.Error()).To(ContainSubstring(otherModulusHash))
+			})
+		})
+
+		When("JWKS endpoint is unreachable", func() {
+			It("returns an error", func() {
+				issuer = tioidc.Issuer{
+					Name:              "unreachable",
+					JWKSURL:           "https://192.0.2.1/jwks",
+					ExpectedJWKSKeyID: testKeyID,
+				}
+				err := tioidc.ValidateJWKS(ctx, logger, issuer)
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("failed to fetch JWKS"))
+			})
+		})
+
+		When("JWKS endpoint returns a non-200 status", func() {
+			It("returns an error", func() {
+				testServer = startServer(http.StatusInternalServerError, "")
+				issuer = tioidc.Issuer{
+					Name:              "server-error",
+					JWKSURL:           testServer.URL,
+					ExpectedJWKSKeyID: testKeyID,
+				}
+				err := tioidc.ValidateJWKS(ctx, logger, issuer)
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("unexpected status"))
+			})
+		})
+
+		When("JWKS endpoint returns malformed JSON", func() {
+			It("returns an error", func() {
+				testServer = startServer(http.StatusOK, "not-valid-json")
+				issuer = tioidc.Issuer{
+					Name:              "bad-json",
+					JWKSURL:           testServer.URL,
+					ExpectedJWKSKeyID: testKeyID,
+				}
+				err := tioidc.ValidateJWKS(ctx, logger, issuer)
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("failed to parse JWKS"))
 			})
 		})
 	})
