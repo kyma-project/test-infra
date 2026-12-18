@@ -8,7 +8,6 @@ import (
 
 	// "fmt"
 	"os"
-	"strings"
 
 	// "time"
 
@@ -79,34 +78,6 @@ var _ = Describe("OIDC", func() {
 		It("should return an error when issuer URLs are duplicated", func() {
 			_, err := tioidc.NewTrustedIssuers(logger, []tioidc.Issuer{fakeIssuer, fakeIssuer})
 			Expect(err).To(MatchError("duplicated trusted issuer URL https://fakedings.dev-gcp.nais.io/fake"))
-		})
-	})
-
-	Describe("ParseTrustedIssuersJSON", func() {
-		It("should parse a valid JSON list of issuers", func() {
-			issuersJSON := `[{"name":"github","issuer_url":"https://fakedings.dev-gcp.nais.io/fake",` +
-				`"jwks_url":"https://fakedings.dev-gcp.nais.io/fake/jwks",` +
-				`"expected_job_workflow_ref":"kyma-project/test-infra/.github/workflows/verify-oidc-token.yml@refs/heads/main",` +
-				`"client_id":"testClientID"}]`
-
-			trustedIssuers, err := tioidc.ParseTrustedIssuersJSON(logger, strings.NewReader(issuersJSON))
-			Expect(err).NotTo(HaveOccurred())
-			Expect(trustedIssuers.Issuers()).To(Equal([]tioidc.Issuer{fakeIssuer}))
-		})
-
-		It("should return an error for malformed JSON", func() {
-			_, err := tioidc.ParseTrustedIssuersJSON(logger, strings.NewReader(`[{"name":`))
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("should return an error for unknown fields", func() {
-			_, err := tioidc.ParseTrustedIssuersJSON(logger, strings.NewReader(`[{"name":"github","unknown":"value"}]`))
-			Expect(err).To(MatchError(ContainSubstring(`unknown field "unknown"`)))
-		})
-
-		It("should return an error for an empty list", func() {
-			_, err := tioidc.ParseTrustedIssuersJSON(logger, strings.NewReader(`[]`))
-			Expect(err).To(MatchError("trusted issuers list is empty"))
 		})
 	})
 

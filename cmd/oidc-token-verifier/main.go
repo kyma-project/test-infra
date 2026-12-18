@@ -151,6 +151,7 @@ func isTokenProvided(logger Logger, opts *options) error {
 }
 
 // loadTrustedIssuers reads and validates the trusted OIDC issuers from the JSON file.
+// Unknown fields are rejected to catch misconfigured issuer definitions.
 func loadTrustedIssuers(logger Logger, path string) (tioidc.TrustedIssuers, error) {
 	trustedIssuersFile, err := os.Open(path)
 	if err != nil {
@@ -158,9 +159,16 @@ func loadTrustedIssuers(logger Logger, path string) (tioidc.TrustedIssuers, erro
 	}
 	defer trustedIssuersFile.Close()
 
-	trustedIssuers, err := tioidc.ParseTrustedIssuersJSON(logger, trustedIssuersFile)
+	var issuers []tioidc.Issuer
+	decoder := json.NewDecoder(trustedIssuersFile)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&issuers); err != nil {
+		return tioidc.TrustedIssuers{}, fmt.Errorf("decode trusted issuers file %s: %w", path, err)
+	}
+
+	trustedIssuers, err := tioidc.NewTrustedIssuers(logger, issuers)
 	if err != nil {
-		return tioidc.TrustedIssuers{}, fmt.Errorf("parse trusted issuers file %s: %w", path, err)
+		return tioidc.TrustedIssuers{}, fmt.Errorf("validate trusted issuers from file %s: %w", path, err)
 	}
 
 	logger.Infow("Loaded trusted issuers", "path", path, "trustedIssuers", trustedIssuers.Names())

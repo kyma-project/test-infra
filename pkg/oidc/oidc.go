@@ -6,10 +6,8 @@ package oidc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"sort"
 	"time"
@@ -105,8 +103,7 @@ func (issuer Issuer) validateIssuer(logger LoggerInterface) error {
 }
 
 // TrustedIssuers is a validated, immutable set of trusted OIDC issuers indexed by issuer URL.
-// The only way to create it is NewTrustedIssuers or ParseTrustedIssuersJSON,
-// which guarantees that it contains at least one valid issuer and no duplicated issuer URLs.
+// The only way to create it is NewTrustedIssuers, which guarantees that it contains at least one valid issuer and no duplicated issuer URLs.
 type TrustedIssuers struct {
 	issuersByURL map[string]Issuer
 }
@@ -132,20 +129,6 @@ func NewTrustedIssuers(logger LoggerInterface, issuers []Issuer) (TrustedIssuers
 	logger.Debugw("Created trusted issuers", "trustedIssuersCount", len(issuersByURL))
 
 	return TrustedIssuers{issuersByURL: issuersByURL}, nil
-}
-
-// ParseTrustedIssuersJSON decodes a JSON list of issuers and validates it with NewTrustedIssuers.
-// Unknown fields are rejected to catch misconfigured issuer definitions.
-func ParseTrustedIssuersJSON(logger LoggerInterface, reader io.Reader) (TrustedIssuers, error) {
-	var issuers []Issuer
-
-	decoder := json.NewDecoder(reader)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&issuers); err != nil {
-		return TrustedIssuers{}, fmt.Errorf("decode trusted issuers JSON: %w", err)
-	}
-
-	return NewTrustedIssuers(logger, issuers)
 }
 
 // Issuers returns a copy of the trusted issuers sorted by issuer URL.

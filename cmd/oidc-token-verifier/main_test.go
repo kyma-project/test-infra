@@ -152,6 +152,22 @@ var _ = Describe("loadTrustedIssuers", func() {
 		Expect(err).To(MatchError(ContainSubstring("open trusted issuers file")))
 	})
 
+	It("should return an error when the file contains malformed JSON", func() {
+		trustedIssuersPath := filepath.Join(GinkgoT().TempDir(), "trusted-issuers.json")
+		Expect(os.WriteFile(trustedIssuersPath, []byte(`[{"name":`), 0o600)).To(Succeed())
+
+		_, err := loadTrustedIssuers(logger, trustedIssuersPath)
+		Expect(err).To(MatchError(ContainSubstring("decode trusted issuers file")))
+	})
+
+	It("should return an error when the file contains unknown fields", func() {
+		trustedIssuersPath := filepath.Join(GinkgoT().TempDir(), "trusted-issuers.json")
+		Expect(os.WriteFile(trustedIssuersPath, []byte(`[{"name":"test-issuer","unknown":"value"}]`), 0o600)).To(Succeed())
+
+		_, err := loadTrustedIssuers(logger, trustedIssuersPath)
+		Expect(err).To(MatchError(ContainSubstring(`unknown field "unknown"`)))
+	})
+
 	It("should return an error when the file contains invalid issuers", func() {
 		trustedIssuersPath := filepath.Join(GinkgoT().TempDir(), "trusted-issuers.json")
 		Expect(os.WriteFile(trustedIssuersPath, []byte(`[]`), 0o600)).To(Succeed())
