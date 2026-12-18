@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/kyma-project/test-infra/cmd/oidc-token-verifier/mocks"
 	tioidc "github.com/kyma-project/test-infra/pkg/oidc"
@@ -125,5 +126,67 @@ var _ = Describe("Output", func() {
 				Expect(err).To(HaveOccurred(), "Expected an error, but got none")
 			})
 		})
+	})
+})
+
+var _ = Describe("loadTrustedIssuers", func() {
+	const validIssuersJSON = `[{"name":"test-issuer","issuer_url":"https://test-issuer.com",` +
+		`"jwks_url":"https://test-issuer.com/jwks","github_url":"https://github-test.com","client_id":"test-client-id"}]`
+
+	var logger Logger
+
+	BeforeEach(func() {
+		logger = zap.NewNop().Sugar()
+	})
+
+	It("should load trusted issuers from a valid JSON file", func() {
+		trustedIssuersPath := filepath.Join(GinkgoT().TempDir(), "trusted-issuers.json")
+		Expect(os.WriteFile(trustedIssuersPath, []byte(validIssuersJSON+"\n"), 0o600)).To(Succeed())
+
+		trustedIssuers, err := loadTrustedIssuers(logger, trustedIssuersPath)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(trustedIssuers.Names()).To(Equal([]string{"test-issuer"}))
+	})
+
+	It("should return an error when the file does not exist", func() {
+		_, err := loadTrustedIssuers(logger, filepath.Join(GinkgoT().TempDir(), "missing.json"))
+		Expect(err).To(MatchError(ContainSubstring("open trusted issuers file")))
+	})
+
+	It("should return an error when the file contains malformed JSON", func() {
+		trustedIssuersPath := filepath.Join(GinkgoT().TempDir(), "trusted-issuers.json")
+		Expect(os.WriteFile(trustedIssuersPath, []byte(`[{"name":`), 0o600)).To(Succeed())
+
+		_, err := loadTrustedIssuers(logger, trustedIssuersPath)
+		Expect(err).To(MatchError(ContainSubstring("decode trusted issuers file")))
+	})
+
+	It("should return an error when the file contains unknown fields", func() {
+		trustedIssuersPath := filepath.Join(GinkgoT().TempDir(), "trusted-issuers.json")
+		Expect(os.WriteFile(trustedIssuersPath, []byte(`[{"name":"test-issuer","unknown":"value"}]`), 0o600)).To(Succeed())
+
+		_, err := loadTrustedIssuers(logger, trustedIssuersPath)
+		Expect(err).To(MatchError(ContainSubstring(`unknown field "unknown"`)))
+	})
+
+	DescribeTable("should return an error when the file contains data after the issuer list",
+		func(fileContent string) {
+			trustedIssuersPath := filepath.Join(GinkgoT().TempDir(), "trusted-issuers.json")
+			Expect(os.WriteFile(trustedIssuersPath, []byte(fileContent), 0o600)).To(Succeed())
+
+			_, err := loadTrustedIssuers(logger, trustedIssuersPath)
+			Expect(err).To(MatchError(ContainSubstring("unexpected data after issuer list")))
+		},
+		Entry("trailing malformed data", validIssuersJSON+` garbage`),
+		Entry("second JSON value", validIssuersJSON+` [{"name":"second-issuer"}]`),
+		Entry("trailing closing bracket", validIssuersJSON+` ]`),
+	)
+
+	It("should return an error when the file contains invalid issuers", func() {
+		trustedIssuersPath := filepath.Join(GinkgoT().TempDir(), "trusted-issuers.json")
+		Expect(os.WriteFile(trustedIssuersPath, []byte(`[]`), 0o600)).To(Succeed())
+
+		_, err := loadTrustedIssuers(logger, trustedIssuersPath)
+		Expect(err).To(MatchError(ContainSubstring("trusted issuers list is empty")))
 	})
 })
