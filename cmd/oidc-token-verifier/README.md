@@ -3,15 +3,17 @@
 The OIDC Token Verifier is a command-line tool designed to validate the OIDC token and its claim values. It is primarily used in the
 oci-image-builder Azure DevOps pipeline to authenticate and ensure the integrity of the token passed to the pipeline.
 
-At present, the tool supports only the github.com OIDC identity provider and the RS256 algorithm for verifying the token signature.
+The tool supports only the RS256 algorithm for verifying the token signature.
+The trusted OIDC identity providers are provided by the caller in a JSON file.
 
 ## Usage
 
 Run the OIDC Token Verifier passing a raw OIDC token in the `token` flag or in the **AUTHORIZATION** environment variable.
-The token passed in the `token` flag will take precedence over the token passed in the **AUTHORIZATION** environment variable.
+The token passed in the `token` flag takes precedence over the token passed in the **AUTHORIZATION** environment variable.
+Pass the path to the trusted issuers file in the required `trusted-issuers-file` flag.
 
 ```bash
-oidc-token-verifier --token "your-oidc-token"
+oidc-token-verifier verify --token "your-oidc-token" --trusted-issuers-file trusted-issuers.json
 ```
 
 See all available [flags](https://github.com/kyma-project/test-infra/blob/main/cmd/oidc-token-verifier/main.go#L45-L55).
@@ -27,12 +29,32 @@ Apart from standard OIDC token validation, the tool validates the following clai
 - **aud** - the audience of the token
 - **job_workflow_ref** - the reference of the GitHub reusable workflow used in the calling GitHub workflow
 
-> [!IMPORTANT]
-> The trusted issuer and allowed workflow reference are hardcoded in the tool.
-> The issuer is set to `https://token.actions.githubusercontent.com`.
-> The workflow reference is set to `kyma-project/test-infra/.github/workflows/image-builder.yml@refs/heads/main`.
-> This is a temporary solution and will be replaced with a more flexible configuration in the future.
-> See [issue](https://github.com/kyma-project/test-infra/issues/11000) for more details.
+## Trusted Issuers File
+
+The trusted issuers file contains a JSON list of trusted OIDC issuers.
+The tool rejects the file if the list is empty, contains unknown fields, duplicated issuer URLs, or an invalid issuer.
+
+```json
+[
+  {
+    "name": "github",
+    "issuer_url": "https://token.actions.githubusercontent.com",
+    "jwks_url": "https://token.actions.githubusercontent.com/.well-known/jwks",
+    "expected_job_workflow_ref": "example-org/example-repo/.github/workflows/example.yml@refs/heads/main",
+    "github_url": "https://github.com",
+    "client_id": "example-client-id"
+  }
+]
+```
+
+| Field                       | Required | Description                                                                                       |
+|-----------------------------|----------|---------------------------------------------------------------------------------------------------|
+| `name`                      | Yes      | Human-readable name of the issuer.                                                                |
+| `issuer_url`                | Yes      | OIDC issuer URL. It must use HTTPS and match the **iss** claim of the token.                      |
+| `jwks_url`                  | Yes      | URL of the issuer public keys. It must use HTTPS.                                                 |
+| `client_id`                 | Yes      | Expected **aud** claim value.                                                                     |
+| `expected_job_workflow_ref` | No       | Expected **job_workflow_ref** claim value. If empty, the claim is not verified.                   |
+| `github_url`                | No       | GitHub instance URL written to the output file. The verification fails if it's empty for the matched issuer. |
 
 ## How It Works
 
