@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout PR code
-        uses: kyma-project/test-infra/.github/actions/checkout@b6686cfea7575d7e8a321cbc4f663cde3842ae0c # main
+        uses: kyma-project/test-infra/.github/actions/checkout@3d7ae548c1de9c6da2d05c068a3b02be76f8f476 # main
 
       - name: Install shellcheck
         # Shellcheck should be preinstalled on linux runners
