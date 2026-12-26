@@ -1,4 +1,4 @@
-FROM europe-docker.pkg.dev/kyma-project/prod/external/library/golang:1.27.4-alpine3.24 as builder
+FROM europe-docker.pkg.dev/kyma-project/prod/external/library/golang:1.27.5-alpine3.24 as builder
 
 WORKDIR /app
 
