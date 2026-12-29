@@ -22,10 +22,48 @@ jobs:
       # Triggered via workflow-controller-pull-requests on pull_request_target.
       # Fork PR checkout is gated by the `prod` environment's required reviewers
       # and the composite action's sanity check on the merge commit's parent.
+      #
+      # The plan evaluates Terraform code from the PR, so for fork PRs the code is treated as untrusted:
+      # - the provider lock file must be identical to the base branch and `tofu init` runs with `-lockfile=readonly`,
+      #   so only the pinned and checksum-verified providers can be installed (no external, http or custom providers),
+      # - configuration that can run commands during plan (e.g. the `exec` block of a provider) is rejected,
+      # - the GitHub App tokens and their private keys are fetched only after the checks above passed.
       - name: Checkout PR code
         uses: kyma-project/test-infra/.github/actions/checkout@b6686cfea7575d7e8a321cbc4f663cde3842ae0c # main
         with:
           allow-unsafe-pr-checkout: "true"
+
+      # A missing head repository (deleted fork) is treated as a fork, so the check fails closed.
+      - name: Detect fork PR
+        id: trust
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          fork=false
+          if [[ "${GITHUB_EVENT_NAME}" == "pull_request_target" || "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
+            if [[ "${HEAD_REPO,,}" != "${GITHUB_REPOSITORY,,}" ]]; then
+              fork=true
+            fi
+          fi
+          echo "fork=${fork}" >> "${GITHUB_OUTPUT}"
+
+      - name: Reject provider lock file changes in fork PR
+        if: ${{ steps.trust.outputs.fork == 'true' }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # The checked out merge commit has two parents: the PR head and the base branch.
+          if [[ "$(git rev-parse 'HEAD^1')" == "${HEAD_SHA}" ]]; then
+            base_ref='HEAD^2'
+          else
+            base_ref='HEAD^1'
+          fi
+          lock_file=configs/terraform/environments/prod/.terraform.lock.hcl
+          if ! git diff --quiet "${base_ref}" HEAD -- "${lock_file}"; then
+            echo "::error file=${lock_file}::Fork PRs must not change the provider lock file, because the plan runs with production credentials. Push the branch to ${GITHUB_REPOSITORY} to change providers."
+            exit 1
+          fi
 
       - name: Authenticate to GCP
         id: gcp_auth
@@ -33,6 +71,50 @@ jobs:
         with:
           workload_identity_provider: ${{ vars.GH_COM_KYMA_PROJECT_GCP_WORKLOAD_IDENTITY_FEDERATION_PROVIDER }}
           service_account: ${{ vars.GCP_TERRAFORM_PLANNER_SERVICE_ACCOUNT_EMAIL }}
+
+      - name: Setup Terraform
+        id: setup_terraform
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
+
+      - name: Setup GitHub comments
+        id: setup-github-comment
+        uses: shmokmt/actions-setup-github-comment@1299f2274bfb3cd0c35f867160a6fb74fd82fdf8 # v2.1.1
+        with:
+          version: v6.0.2
+        if: ${{ !cancelled() }}
+
+      - name: setup tfcmt
+        id: setup-tfcmt
+        uses: shmokmt/actions-setup-tfcmt@04d5aa6dc61eaa69a4d00257224c9b97f4857819 # v2.1.1
+        with:
+          version: v4.7.1
+
+      # For fork PRs the lock file is identical to the base branch (checked above). `-lockfile=readonly` makes init fail
+      # for any provider that is not pinned there, and installed providers are verified against the lock file checksums.
+      - name: Terraform Init
+        id: terraform_init
+        env:
+          INIT_ARGS: ${{ steps.trust.outputs.fork == 'true' && '-lockfile=readonly' || '' }}
+        run: |
+          # A committed .terraform directory must not be reused.
+          rm -rf ./configs/terraform/environments/prod/.terraform
+          tofu -chdir=./configs/terraform/environments/prod init -input=false ${INIT_ARGS}
+
+      # Runs after init, so remote modules downloaded by init are scanned as well.
+      - name: Reject code execution in fork PR
+        if: ${{ steps.trust.outputs.fork == 'true' }}
+        run: |
+          set -euo pipefail
+          # Pinned providers cannot run attacker code, but a provider configuration can, for example
+          # the `exec` credentials plugin of the kubernetes provider.
+          if matches="$(grep -rEn --include='*.tf' --include='*.tf.json' \
+            -e '(^|[^[:alnum:]_.-])exec[[:space:]]*[{=]' \
+            -e '"exec"[[:space:]]*:' \
+            configs/terraform)"; then
+            echo "${matches}"
+            echo "::error::Fork PRs must not use 'exec' blocks in Terraform code, because the plan runs with production credentials."
+            exit 1
+          fi
 
       - name: Retrieve Terraform Planner GitHub App credentials
         id: secrets
@@ -60,27 +142,6 @@ jobs:
           private-key: ${{ steps.secrets.outputs.terraform-planner-internal-app-private-key }}
           owner: kyma
           github-api-url: https://github.tools.sap/api/v3
-
-      - name: Setup Terraform
-        id: setup_terraform
-        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
-
-      - name: Setup GitHub comments
-        id: setup-github-comment
-        uses: shmokmt/actions-setup-github-comment@1299f2274bfb3cd0c35f867160a6fb74fd82fdf8 # v2.1.1
-        with:
-          version: v6.0.2
-        if: ${{ !cancelled() }}
-
-      - name: setup tfcmt
-        id: setup-tfcmt
-        uses: shmokmt/actions-setup-tfcmt@04d5aa6dc61eaa69a4d00257224c9b97f4857819 # v2.1.1
-        with:
-          version: v4.7.1
-
-      - name: Terraform Init
-        id: terraform_init
-        run: tofu -chdir=./configs/terraform/environments/prod init -input=false
 
       - name: Terraform Plan
       # The IaC variables are lower case. The opentofu will remove TF_VAR prefix from this env var and match the value with variables names in IaC config case sensitive.
