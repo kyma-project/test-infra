@@ -20,7 +20,7 @@ jobs:
       checks: read
       contents: read
     steps:
-      - uses: step-security/allcheckspassed@c00c70ebb41bb057d9a00f6b97bfbc6f6e4c2f30 # v2.3.0
+      - uses: step-security/allcheckspassed@64a490bb45161c01dbff2b3b74b77241314a48f1 # v2.6.0
         with:
           delay: '3'
           retries: '30'
